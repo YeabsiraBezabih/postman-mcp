@@ -253,7 +253,7 @@ export class TestFileExecutorImpl implements TestFileExecutor {
     let executedCount = 0;
     let successfulCount = 0;
     let failedCount = 0;
-    let skippedCount = config.scenarios.length - enabledScenarios.length;
+    const skippedCount = config.scenarios.length - enabledScenarios.length;
 
     for (const scenario of enabledScenarios) {
       try {
@@ -422,6 +422,17 @@ export class TestFileExecutorImpl implements TestFileExecutor {
   ): Promise<void> {
     try {
       const config = await this.fileManager.loadTestFile(filePath);
+      
+      // Initialize metadata if it doesn't exist
+      if (!config.metadata) {
+        config.metadata = {
+          createdAt: new Date(),
+          lastUsed: new Date(),
+          useCount: 0,
+          successRate: 0,
+          averageResponseTime: 0
+        };
+      }
       
       // Update overall metadata
       config.metadata.lastUsed = new Date();

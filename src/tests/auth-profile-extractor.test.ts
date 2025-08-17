@@ -259,9 +259,9 @@ describe('AuthProfileExtractor', () => {
 
       const templates = extractor.generateCredentialTemplates(authProfile);
 
-      expect(templates.apiKey).toBe('your-api-key-here');
+      expect(templates.apiKey).toHaveLength(32);
       expect(templates.headerName).toBe('X-API-Key');
-      expect(templates.example).toBe('X-API-Key: your-api-key-here');
+      expect(templates.example).toMatch(/^X-API-Key: [A-Za-z0-9]{32}$/);
     });
 
     it('should generate Bearer token templates', () => {
@@ -276,8 +276,8 @@ describe('AuthProfileExtractor', () => {
 
       const templates = extractor.generateCredentialTemplates(authProfile);
 
-      expect(templates.token).toBe('your-bearer-token-here');
-      expect(templates.example).toBe('Authorization: Bearer your-bearer-token-here');
+      expect(templates.token).toHaveLength(64);
+      expect(templates.example).toMatch(/^Authorization: Bearer [A-Za-z0-9]{64}$/);
     });
 
     it('should generate Basic auth templates', () => {
@@ -313,8 +313,8 @@ describe('AuthProfileExtractor', () => {
 
       const templates = extractor.generateCredentialTemplates(authProfile);
 
-      expect(templates.clientId).toBe('your-client-id');
-      expect(templates.clientSecret).toBe('your-client-secret');
+      expect(templates.clientId).toHaveLength(24);
+      expect(templates.clientSecret).toHaveLength(48);
       expect(templates.tokenUrl).toBe('https://example.com/token');
       expect(templates.scopes).toBe('read write');
       expect(templates.example).toBe('Authorization: Bearer oauth-access-token');
@@ -408,14 +408,17 @@ describe('AuthProfileExtractor', () => {
         id: 'OAuth2',
         name: 'OAuth2',
         type: 'oauth2',
-        config: {}
+        config: {
+          clientId: undefined,
+          clientSecret: undefined
+        }
       };
 
       const result = extractor.validateAuthConfiguration(invalidProfile);
 
       expect(result.isValid).toBe(false);
-      expect(result.errors).toContain('Client ID is required for OAuth2');
-      expect(result.errors).toContain('Client secret is required for OAuth2');
+      expect(result.errors).toContain('Client ID for OAuth2 is required');
+      expect(result.errors).toContain('Client secret for OAuth2 is required');
     });
   });
 

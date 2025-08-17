@@ -5,6 +5,21 @@ import { TestConfiguration, TestFileInfo } from '../types/testing.js';
 
 export interface JSONFileManager {
   /**
+   * Load a file and return its contents
+   */
+  loadFile(path: string): Promise<unknown>;
+
+  /**
+   * Save data to a file
+   */
+  saveFile(path: string, data: unknown): Promise<void>;
+
+  /**
+   * Delete a file
+   */
+  deleteFile(path: string): Promise<void>;
+
+  /**
    * Create a new test configuration file
    */
   createTestFile(route: string, template: RequestTemplate): Promise<string>;

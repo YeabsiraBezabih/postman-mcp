@@ -42,7 +42,7 @@ export interface TestFileInfo {
   enabled: boolean;
 }
 
-export interface ValidationRule {
+export interface TestValidationRule {
   field: string;
   type: 'required' | 'type' | 'format' | 'range' | 'pattern' | 'custom';
   value?: unknown;
@@ -56,7 +56,7 @@ export interface EnhancedRouteInfo {
   description?: string;
   framework?: string;
   middleware?: string[];
-  validationRules?: ValidationRule[];
+  validationRules?: TestValidationRule[];
   responseSchema?: import('./index.js').SchemaDefinition;
   rateLimits?: import('./execution.js').RateLimitInfo;
   dependencies?: string[];

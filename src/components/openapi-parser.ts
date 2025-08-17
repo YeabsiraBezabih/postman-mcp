@@ -19,7 +19,6 @@ import {
   ServerObject,
   ReferenceObject,
   SchemaObject,
-  MediaTypeObject
 } from '../types/openapi.js';
 import { 
   RouteInfo, 
@@ -468,7 +467,7 @@ export class OpenAPIParserImpl implements OpenAPIParser {
         }
         return [];
       
-      case 'object':
+      case 'object': {
         const obj: Record<string, unknown> = {};
         if (schema.properties) {
           for (const [key, prop] of Object.entries(schema.properties)) {
@@ -476,7 +475,7 @@ export class OpenAPIParserImpl implements OpenAPIParser {
           }
         }
         return obj;
-      
+      }
       default:
         return null;
     }

@@ -1,7 +1,6 @@
 // Intelligent test data generator for OpenAPI schemas
 
 import { SchemaDefinition, Parameter } from '../types/index.js';
-import { SchemaObject } from '../types/openapi.js';
 
 export interface TestDataOptions {
   includeOptional?: boolean;
@@ -150,7 +149,7 @@ export class TestDataGenerator {
     schema: SchemaDefinition, 
     options: TestDataOptions, 
     isValid: boolean
-  ): string {
+  ): unknown {
     if (!isValid) {
       return this.generateInvalidString(schema);
     }
@@ -357,7 +356,7 @@ export class TestDataGenerator {
 
   private generateStringEdgeCases(
     schema: SchemaDefinition, 
-    options: TestDataOptions
+    _options: TestDataOptions
   ): TestDataScenario[] {
     const scenarios: TestDataScenario[] = [];
 
@@ -404,7 +403,7 @@ export class TestDataGenerator {
 
   private generateNumberEdgeCases(
     schema: SchemaDefinition, 
-    options: TestDataOptions
+    _options: TestDataOptions
   ): TestDataScenario[] {
     const scenarios: TestDataScenario[] = [];
 
@@ -538,7 +537,7 @@ export class TestDataGenerator {
     return result;
   }
 
-  private generateInvalidString(schema: SchemaDefinition): unknown {
+  private generateInvalidString(_schema: SchemaDefinition): unknown {
     // Return non-string types for invalid scenarios
     const invalidTypes = [123, true, [], {}];
     return invalidTypes[Math.floor(Math.random() * invalidTypes.length)];

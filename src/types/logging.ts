@@ -42,11 +42,11 @@ export interface LogFilter {
 export interface PatternAnalysis {
   successRate: number;
   averageResponseTime: number;
-  commonErrors: ErrorPattern[];
+  commonErrors: LogErrorPattern[];
   performanceTrends: PerformanceTrend[];
 }
 
-export interface ErrorPattern {
+export interface LogErrorPattern {
   status: number;
   message: string;
   frequency: number;

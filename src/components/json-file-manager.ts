@@ -117,7 +117,7 @@ export class JSONFileManagerImpl implements JSONFileManager {
       await this.collectTestFiles(this.testsDir, testFiles);
     } catch (error) {
       // If tests directory doesn't exist, return empty array
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      if ((error as any).code === 'ENOENT') {
         return [];
       }
       throw error;
@@ -156,6 +156,40 @@ export class JSONFileManagerImpl implements JSONFileManager {
   }
 
   /**
+   * Load a file (implements JSONFileManager interface)
+   */
+  async loadFile(path: string): Promise<unknown> {
+    try {
+      const content = await fs.readFile(path, 'utf-8');
+      return JSON.parse(content);
+    } catch (error) {
+      throw new Error(`Failed to load file ${path}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Save data to a file (implements JSONFileManager interface)
+   */
+  async saveFile(path: string, data: unknown): Promise<void> {
+    try {
+      await fs.writeFile(path, JSON.stringify(data, null, 2), 'utf-8');
+    } catch (error) {
+      throw new Error(`Failed to save file ${path}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Delete a file (implements JSONFileManager interface)
+   */
+  async deleteFile(path: string): Promise<void> {
+    try {
+      await fs.unlink(path);
+    } catch (error) {
+      throw new Error(`Failed to delete file ${path}: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
    * Create directory structure for organizing test files
    */
   async createDirectoryStructure(basePath: string): Promise<void> {
@@ -175,7 +209,7 @@ export class JSONFileManagerImpl implements JSONFileManager {
   /**
    * Backup test configurations
    */
-  async backupTestFiles(backupPath: string): Promise<void> {
+  async backupTestFiles(): Promise<void> {
     await this.ensureDirectoryExists(this.backupDir);
     
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -208,7 +242,7 @@ export class JSONFileManagerImpl implements JSONFileManager {
     try {
       await fs.mkdir(dirPath, { recursive: true });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      if ((error as any).code !== 'EEXIST') {
         throw error;
       }
     }
@@ -292,7 +326,7 @@ export class JSONFileManagerImpl implements JSONFileManager {
         }
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      if ((error as any).code !== 'ENOENT') {
         throw error;
       }
     }
@@ -319,7 +353,7 @@ export class JSONFileManagerImpl implements JSONFileManager {
     try {
       await fs.rm(dirPath, { recursive: true, force: true });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      if ((error as any).code !== 'ENOENT') {
         throw error;
       }
     }

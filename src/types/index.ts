@@ -65,12 +65,15 @@ export interface SchemaDefinition {
   maximum?: number;
   minLength?: number;
   maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
   pattern?: string;
   example?: unknown;
   description?: string;
   nullable?: boolean;
   readOnly?: boolean;
   writeOnly?: boolean;
+  xml?: { name?: string };
 }
 
 export interface SecurityRequirement {

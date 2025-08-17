@@ -48,11 +48,11 @@ export interface RateLimiter {
   getStatistics(): {
     totalRequests: number;
     throttledRequests: number;
-    averageWaitTime: number;
+    totalWaitTime: number;
     endpointStats: Map<string, {
       requests: number;
       throttled: number;
-      averageWaitTime: number;
+      totalWaitTime: number;
     }>;
   };
 }

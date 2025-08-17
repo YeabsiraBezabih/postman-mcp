@@ -19,6 +19,8 @@ export interface ExecutionResult {
   durationMs: number;
   error?: string;
   requestId: string;
+  skipped?: boolean;
+  continuedOnError?: boolean;
 }
 
 export interface RequestWorkflow {
@@ -55,6 +57,7 @@ export interface DataMapping {
 }
 
 export interface ErrorHandlingRule {
+  stepId: string;
   condition: ErrorCondition;
   action: 'retry' | 'skip' | 'abort' | 'continue';
   maxRetries?: number;
@@ -75,6 +78,51 @@ export interface WorkflowResult {
   extractedData: Map<string, unknown>;
   error?: string;
   durationMs: number;
+  setupWarning?: string;
+}
+
+export interface EnhancedWorkflow extends RequestWorkflow {
+  setup?: WorkflowSetupOperation[];
+  teardown?: WorkflowTeardownOperation[];
+  timeout?: number;
+  maxConcurrency?: number;
+  parallelSteps?: string[][]; // Groups of steps that can run in parallel
+  maxRetries?: number;
+  tags?: string[];
+}
+
+export interface WorkflowSetupOperation {
+  type: 'http_request' | 'file_operation' | 'data_setup' | 'wait';
+  description: string;
+  config: Record<string, unknown>;
+}
+
+export interface WorkflowTeardownOperation {
+  type: 'http_request' | 'file_operation' | 'data_cleanup' | 'wait';
+  description: string;
+  config: Record<string, unknown>;
+  executeOnFailure?: boolean;
+}
+
+export interface WorkflowExecutionOptions {
+  enableSetup?: boolean;
+  enableTeardown?: boolean;
+  continueOnSetupFailure?: boolean;
+  executeOnFailure?: boolean;
+  maxConcurrency?: number;
+  timeout?: number;
+  maxParallelSteps?: number;
+}
+
+export interface WorkflowExecutionContext {
+  workflowId: string;
+  workflow: EnhancedWorkflow;
+  stepResults: Map<string, ExecutionResult>;
+  extractedData: Map<string, unknown>;
+  workflowState: Map<string, unknown>;
+  startTime: number;
+  currentStep: string;
+
 }
 
 export interface RateLimitConfig {

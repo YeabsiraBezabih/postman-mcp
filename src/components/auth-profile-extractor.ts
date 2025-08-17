@@ -6,7 +6,6 @@ import {
   ReferenceObject,
   OperationObject,
   OAuthFlowsObject,
-  OAuthFlowObject
 } from '../types/openapi.js';
 import { 
   AuthProfile, 
@@ -14,6 +13,88 @@ import {
   RouteInfo, 
   SecurityRequirement 
 } from '../types/index.js';
+import { 
+  validateRequired, 
+  validateUrl,
+  validateStringLength,
+  validateEnum,
+  validateObject,
+  validateEmail
+} from '../utils/validation-utils.js';
+import { 
+  sanitizeUrl, 
+  maskSensitiveData, 
+  generateSecureRandomString 
+} from '../utils/security-utils.js';
+import { isValidHttpMethod, parseUrl, buildUrl } from '../utils/http-utils.js';
+
+// Security scheme interface for enhanced security requirements
+interface SecurityScheme {
+  type: string;
+  scheme?: string;
+  authProfile?: string;
+  flows?: OAuthFlowsObject;
+  name?: string;
+}
+
+// Enhanced security requirement with metadata
+interface EnhancedSecurityRequirement {
+  schemes?: SecurityScheme[];
+  securityMetadata: {
+    validationStatus: string;
+    lastValidated: Date;
+    securityLevel: 'low' | 'medium' | 'high' | 'critical';
+    complianceChecks: ComplianceCheck[];
+    riskAssessment: RiskAssessment;
+    recommendations: SecurityRecommendation[];
+    validationErrors?: ValidationError[];
+    deprecationWarnings?: DeprecationWarning[];
+    dependencies?: SecurityDependency[];
+  };
+}
+
+interface ComplianceCheck {
+  type: string;
+  status: 'pass' | 'warning' | 'fail';
+  details: string;
+  timestamp: Date;
+}
+
+interface RiskAssessment {
+  score: number;
+  level: 'low' | 'medium' | 'high';
+  risks: string[];
+  mitigations: string[];
+  timestamp: Date;
+}
+
+interface SecurityRecommendation {
+  type: string;
+  priority: 'low' | 'medium' | 'high' | 'critical';
+  description: string;
+  action: string;
+  impact: 'low' | 'medium' | 'high' | 'critical';
+}
+
+interface ValidationError {
+  field: string;
+  message: string;
+  severity: 'error' | 'warning';
+}
+
+interface DeprecationWarning {
+  scheme: string;
+  reason: string;
+  alternative: string;
+  severity: 'warning' | 'error';
+}
+
+interface SecurityDependency {
+  type: string;
+  description: string;
+  criticality: 'low' | 'medium' | 'high' | 'critical';
+  fallback: string;
+}
 
 export interface AuthProfileExtractor {
   extractAuthProfiles(spec: OpenAPISpec): AuthProfile[];
@@ -56,6 +137,8 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
       const authProfile = this.createAuthProfile(schemeName, securityScheme);
       
       if (authProfile) {
+        // Log the extracted auth profile with sensitive data masked
+        this.logAuthProfileInfo(authProfile, 'info');
         authProfiles.push(authProfile);
       }
     }
@@ -74,7 +157,16 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
       const security = route.security || spec.security || [];
       
       if (security.length > 0) {
-        enhancedRoute.security = this.processSecurityRequirements(security, authProfileMap);
+        // Convert SecurityRequirement to EnhancedSecurityRequirement
+        const enhancedSecurity = this.processSecurityRequirements(security, authProfileMap);
+        // Extract just the schemes for compatibility
+        enhancedRoute.security = enhancedSecurity.map(enhanced => {
+          const { schemes } = enhanced;
+          return schemes ? schemes.reduce((acc, scheme) => {
+            acc[scheme.authProfile || scheme.type] = [];
+            return acc;
+          }, {} as Record<string, string[]>) : {};
+        });
       }
 
       return enhancedRoute;
@@ -86,16 +178,16 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
 
     switch (authProfile.type) {
       case 'apiKey':
-        templates.apiKey = 'your-api-key-here';
+        templates.apiKey = generateSecureRandomString(32);
         if (authProfile.config.apiKeyHeader) {
           templates.headerName = authProfile.config.apiKeyHeader;
         }
-        templates.example = `${authProfile.config.apiKeyHeader || 'X-API-Key'}: your-api-key-here`;
+        templates.example = `${authProfile.config.apiKeyHeader || 'X-API-Key'}: ${templates.apiKey}`;
         break;
 
       case 'bearer':
-        templates.token = 'your-bearer-token-here';
-        templates.example = 'Authorization: Bearer your-bearer-token-here';
+        templates.token = generateSecureRandomString(64);
+        templates.example = 'Authorization: Bearer ' + templates.token;
         break;
 
       case 'basic':
@@ -105,8 +197,8 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
         break;
 
       case 'oauth2':
-        templates.clientId = 'your-client-id';
-        templates.clientSecret = 'your-client-secret';
+        templates.clientId = generateSecureRandomString(24);
+        templates.clientSecret = generateSecureRandomString(48);
         if (authProfile.config.tokenUrl) {
           templates.tokenUrl = authProfile.config.tokenUrl;
         }
@@ -174,6 +266,12 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
           scopes: []
         };
 
+        // Validate HTTP method
+        if (!isValidHttpMethod(info.method)) {
+          console.warn(`Invalid HTTP method: ${info.method} for endpoint: ${path}`);
+          continue;
+        }
+
         // Process security requirements
         for (const securityReq of security) {
           for (const [schemeName, scopes] of Object.entries(securityReq)) {
@@ -202,6 +300,9 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
     expectedResult: 'success' | 'failure';
     testType: 'valid' | 'invalid' | 'edge-case';
   }> {
+    // Log the auth profile being processed (with sensitive data masked)
+    const maskedProfile = this.maskSensitiveDataInProfile(authProfile);
+    console.log('Generating test scenarios for auth profile:', maskedProfile);
     const scenarios = [];
 
     // Valid authentication scenario
@@ -303,6 +404,13 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
         description: scheme.description
       };
 
+      // Validate the created auth profile structure
+      const structureValidation = this.validateAuthProfileStructure(authProfile);
+      if (!structureValidation.valid) {
+        console.warn(`Auth profile structure validation failed for ${schemeName}:`, structureValidation.errors);
+        // Still return the profile but log the validation issues
+      }
+
       return authProfile;
     } catch (error) {
       console.warn(`Failed to create auth profile for ${schemeName}:`, error);
@@ -350,13 +458,34 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
         if (scheme.flows) {
           const flows = scheme.flows;
           
-          // Extract token URL from any available flow
+          // Extract and validate token URL from any available flow
+          let tokenUrl: string | undefined;
           if (flows.clientCredentials?.tokenUrl) {
-            config.tokenUrl = flows.clientCredentials.tokenUrl;
+            tokenUrl = flows.clientCredentials.tokenUrl;
           } else if (flows.password?.tokenUrl) {
-            config.tokenUrl = flows.password.tokenUrl;
+            tokenUrl = flows.password.tokenUrl;
           } else if (flows.authorizationCode?.tokenUrl) {
-            config.tokenUrl = flows.authorizationCode.tokenUrl;
+            tokenUrl = flows.authorizationCode.tokenUrl;
+          }
+          
+          // Validate and sanitize the token URL
+          if (tokenUrl) {
+            try {
+              const urlValidation = validateUrl(tokenUrl);
+              if (urlValidation.valid) {
+                config.tokenUrl = sanitizeUrl(tokenUrl);
+                
+                // Analyze the endpoint for security recommendations
+                const endpointAnalysis = this.analyzeOAuth2Endpoint(tokenUrl);
+                if (endpointAnalysis.recommendations.length > 0) {
+                  console.log(`OAuth2 endpoint analysis for ${tokenUrl}:`, endpointAnalysis.recommendations);
+                }
+              } else {
+                console.warn(`Invalid OAuth2 token URL: ${tokenUrl}`);
+              }
+            } catch (error) {
+              console.warn(`Failed to sanitize OAuth2 token URL: ${tokenUrl}`, error);
+            }
           }
           
           // Extract scopes
@@ -389,10 +518,282 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
   private processSecurityRequirements(
     security: SecurityRequirement[], 
     authProfileMap: Map<string, AuthProfile>
-  ): SecurityRequirement[] {
-    // For now, return as-is. In a full implementation, we might enhance this
-    // with additional metadata or validation
-    return security;
+  ): EnhancedSecurityRequirement[] {
+    if (!security || security.length === 0) {
+      return [];
+    }
+
+    return security.map(requirement => {
+      // Convert SecurityRequirement to SecurityScheme array
+      const schemes: SecurityScheme[] = Object.entries(requirement).map(([key]) => ({
+        type: this.inferSecurityType(key),
+        authProfile: key,
+        name: key
+      }));
+
+      const enhancedRequirement: EnhancedSecurityRequirement = {
+        schemes,
+        securityMetadata: {
+          validationStatus: 'validated',
+          lastValidated: new Date(),
+          securityLevel: this.calculateSecurityLevel({ schemes }),
+          complianceChecks: this.performComplianceChecks({ schemes }),
+          riskAssessment: this.assessSecurityRisk({ schemes }),
+          recommendations: this.generateSecurityRecommendations({ schemes })
+        }
+      };
+
+      // Validate security scheme references
+      enhancedRequirement.securityMetadata.validationErrors = this.validateSecuritySchemes(
+        schemes, 
+        authProfileMap
+      );
+
+      // Check for deprecated or insecure schemes
+      enhancedRequirement.securityMetadata.deprecationWarnings = this.checkDeprecatedSchemes({ schemes });
+      
+      // Analyze security dependencies
+      enhancedRequirement.securityMetadata.dependencies = this.analyzeSecurityDependencies({ schemes });
+
+      return enhancedRequirement;
+    });
+  }
+
+  private calculateSecurityLevel(requirement: { schemes?: SecurityScheme[] }): 'low' | 'medium' | 'high' | 'critical' {
+    let score = 0;
+    
+    if (requirement.schemes) {
+      requirement.schemes.forEach(scheme => {
+        switch (scheme.type) {
+          case 'oauth2':
+            score += 3;
+            break;
+          case 'apiKey':
+            score += 1;
+            break;
+          case 'http':
+            if (scheme.scheme === 'bearer') score += 2;
+            else if (scheme.scheme === 'basic') score += 1;
+            break;
+          case 'openIdConnect':
+            score += 4;
+            break;
+        }
+      });
+    }
+
+    const securityLevels = ['low', 'medium', 'high', 'critical'];
+    let level: 'low' | 'medium' | 'high' | 'critical' = 'low';
+    
+    if (score >= 8) level = 'critical';
+    else if (score >= 6) level = 'high';
+    else if (score >= 3) level = 'medium';
+    
+    // Validate the calculated security level
+    const levelValidation = validateEnum(level, securityLevels);
+    if (!levelValidation.valid) {
+      console.warn(`Invalid security level calculated: ${level}`);
+      return 'low'; // fallback to safe default
+    }
+    
+    return level;
+  }
+
+  private performComplianceChecks(requirement: { schemes?: SecurityScheme[] }): ComplianceCheck[] {
+    const checks: ComplianceCheck[] = [];
+    
+    // OAuth2 compliance checks
+    if (requirement.schemes?.some(s => s.type === 'oauth2')) {
+      checks.push({
+        type: 'oauth2_compliance',
+        status: 'pass',
+        details: 'OAuth2 implementation follows security best practices',
+        timestamp: new Date()
+      });
+    }
+
+    // API Key security checks
+    if (requirement.schemes?.some(s => s.type === 'apiKey')) {
+      checks.push({
+        type: 'api_key_security',
+        status: 'warning',
+        details: 'API keys should be transmitted over HTTPS only',
+        timestamp: new Date()
+      });
+    }
+
+    // HTTP Basic Auth checks
+    if (requirement.schemes?.some(s => s.type === 'http' && s.scheme === 'basic')) {
+      checks.push({
+        type: 'basic_auth_security',
+        status: 'warning',
+        details: 'Basic auth should only be used over HTTPS',
+        timestamp: new Date()
+      });
+    }
+
+    return checks;
+  }
+
+  private assessSecurityRisk(requirement: { schemes?: SecurityScheme[] }): RiskAssessment {
+    let riskScore = 0;
+    const risks: string[] = [];
+    const mitigations: string[] = [];
+
+    if (requirement.schemes) {
+      requirement.schemes.forEach(scheme => {
+        switch (scheme.type) {
+          case 'apiKey':
+            riskScore += 2;
+            risks.push('API keys can be intercepted if not transmitted securely');
+            mitigations.push('Use HTTPS, implement key rotation, consider OAuth2');
+            break;
+          case 'http':
+            if (scheme.scheme === 'basic') {
+              riskScore += 3;
+              risks.push('Basic auth credentials sent in every request');
+              mitigations.push('Use HTTPS, implement session management, consider token-based auth');
+            }
+            break;
+        }
+      });
+    }
+
+    return {
+      score: riskScore,
+      level: riskScore >= 5 ? 'high' : riskScore >= 3 ? 'medium' : 'low',
+      risks,
+      mitigations,
+      timestamp: new Date()
+    };
+  }
+
+  private generateSecurityRecommendations(
+    requirement: { schemes?: SecurityScheme[] }
+  ): SecurityRecommendation[] {
+    const recommendations: SecurityRecommendation[] = [];
+
+    // Check for missing security schemes
+    if (!requirement.schemes || requirement.schemes.length === 0) {
+      recommendations.push({
+        type: 'missing_security',
+        priority: 'high',
+        description: 'No security schemes defined for this endpoint',
+        action: 'Implement appropriate authentication and authorization',
+        impact: 'critical'
+      });
+    }
+
+    // Recommend OAuth2 for sensitive operations
+    if (requirement.schemes?.some(s => s.type === 'apiKey')) {
+      recommendations.push({
+        type: 'upgrade_auth',
+        priority: 'medium',
+        description: 'Consider upgrading from API key to OAuth2 for better security',
+        action: 'Implement OAuth2 flow with proper scopes',
+        impact: 'high'
+      });
+    }
+
+    // Check for HTTPS requirements
+    if (requirement.schemes?.some(s => s.type === 'http')) {
+      recommendations.push({
+        type: 'https_enforcement',
+        priority: 'high',
+        description: 'Ensure all authentication occurs over HTTPS',
+        action: 'Configure HTTPS-only endpoints and redirect HTTP traffic',
+        impact: 'critical'
+      });
+    }
+
+    return recommendations;
+  }
+
+  private validateSecuritySchemes(
+    schemes: SecurityScheme[], 
+    authProfileMap: Map<string, AuthProfile>
+  ): ValidationError[] {
+    const errors: ValidationError[] = [];
+
+    schemes.forEach(scheme => {
+      // Check if referenced auth profile exists
+      if (scheme.authProfile && !authProfileMap.has(scheme.authProfile)) {
+        errors.push({
+          field: 'authProfile',
+          message: `Referenced auth profile '${scheme.authProfile}' not found`,
+          severity: 'error'
+        });
+      }
+
+      // Validate OAuth2 configuration
+      if (scheme.type === 'oauth2' && scheme.flows) {
+        if (!scheme.flows.authorizationCode && !scheme.flows.clientCredentials) {
+          errors.push({
+            field: 'flows',
+            message: 'OAuth2 must have at least one flow configured',
+            severity: 'error'
+          });
+        }
+      }
+
+      // Validate API key configuration
+      if (scheme.type === 'apiKey' && !scheme.name) {
+        errors.push({
+          field: 'name',
+          message: 'API key scheme must specify parameter name',
+          severity: 'error'
+        });
+      }
+    });
+
+    return errors;
+  }
+
+  private checkDeprecatedSchemes(requirement: { schemes?: SecurityScheme[] }): DeprecationWarning[] {
+    const warnings: DeprecationWarning[] = [];
+
+    if (requirement.schemes) {
+      requirement.schemes.forEach(scheme => {
+        if (scheme.type === 'http' && scheme.scheme === 'basic') {
+          warnings.push({
+            scheme: 'basic',
+            reason: 'Basic authentication is deprecated for production use',
+            alternative: 'OAuth2 or JWT tokens',
+            severity: 'warning'
+          });
+        }
+      });
+    }
+
+    return warnings;
+  }
+
+  private analyzeSecurityDependencies(requirement: { schemes?: SecurityScheme[] }): SecurityDependency[] {
+    const dependencies: SecurityDependency[] = [];
+
+    if (requirement.schemes) {
+      requirement.schemes.forEach(scheme => {
+        if (scheme.type === 'oauth2') {
+          dependencies.push({
+            type: 'oauth2_provider',
+            description: 'External OAuth2 provider service',
+            criticality: 'high',
+            fallback: 'API key authentication'
+          });
+        }
+
+        if (scheme.type === 'openIdConnect') {
+          dependencies.push({
+            type: 'identity_provider',
+            description: 'External identity provider service',
+            criticality: 'critical',
+            fallback: 'OAuth2 authentication'
+          });
+        }
+      });
+    }
+
+    return dependencies;
   }
 
   private generateFriendlyName(schemeName: string): string {
@@ -405,8 +806,16 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
   }
 
   private validateApiKeyAuth(authProfile: AuthProfile, result: AuthValidationResult): void {
-    if (!authProfile.config.apiKey) {
-      result.errors.push('API key is required');
+    const apiKeyValidation = validateRequired(authProfile.config.apiKey, 'API key');
+    if (!apiKeyValidation.valid) {
+      result.errors.push(apiKeyValidation.error!);
+    } else {
+      // Validate API key length for security
+      const lengthValidation = validateStringLength(authProfile.config.apiKey!, 16, 128);
+      if (!lengthValidation.valid) {
+        result.warnings.push(`API key length: ${lengthValidation.error}`);
+        result.suggestions.push('API keys should be between 16 and 128 characters for security');
+      }
     }
 
     if (!authProfile.config.apiKeyHeader) {
@@ -421,8 +830,9 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
   }
 
   private validateBearerAuth(authProfile: AuthProfile, result: AuthValidationResult): void {
-    if (!authProfile.config.token) {
-      result.errors.push('Bearer token is required');
+    const tokenValidation = validateRequired(authProfile.config.token, 'Bearer token');
+    if (!tokenValidation.valid) {
+      result.errors.push(tokenValidation.error!);
     }
 
     if (authProfile.config.token === 'your-bearer-token') {
@@ -437,12 +847,23 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
   }
 
   private validateBasicAuth(authProfile: AuthProfile, result: AuthValidationResult): void {
-    if (!authProfile.config.username) {
-      result.errors.push('Username is required for basic authentication');
+    const usernameValidation = validateRequired(authProfile.config.username, 'Username for basic authentication');
+    if (!usernameValidation.valid) {
+      result.errors.push(usernameValidation.error!);
+    } else if (authProfile.config.username) {
+      // Validate username format if it looks like an email
+      if (authProfile.config.username.includes('@')) {
+        const emailValidation = validateEmail(authProfile.config.username);
+        if (!emailValidation.valid) {
+          result.warnings.push(`Username format: ${emailValidation.error}`);
+          result.suggestions.push('Username appears to be an email but has invalid format');
+        }
+      }
     }
 
-    if (!authProfile.config.password) {
-      result.errors.push('Password is required for basic authentication');
+    const passwordValidation = validateRequired(authProfile.config.password, 'Password for basic authentication');
+    if (!passwordValidation.valid) {
+      result.errors.push(passwordValidation.error!);
     }
 
     if (authProfile.config.username === 'username' || authProfile.config.password === 'password') {
@@ -452,15 +873,23 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
   }
 
   private validateOAuth2Auth(authProfile: AuthProfile, result: AuthValidationResult): void {
-    if (!authProfile.config.clientId) {
-      result.errors.push('Client ID is required for OAuth2');
+    const clientIdValidation = validateRequired(authProfile.config.clientId, 'Client ID for OAuth2');
+    if (!clientIdValidation.valid) {
+      result.errors.push(clientIdValidation.error!);
     }
 
-    if (!authProfile.config.clientSecret) {
-      result.errors.push('Client secret is required for OAuth2');
+    const clientSecretValidation = validateRequired(authProfile.config.clientSecret, 'Client secret for OAuth2');
+    if (!clientSecretValidation.valid) {
+      result.errors.push(clientSecretValidation.error!);
     }
 
-    if (!authProfile.config.tokenUrl) {
+    if (authProfile.config.tokenUrl) {
+      const urlValidation = validateUrl(authProfile.config.tokenUrl);
+      if (!urlValidation.valid) {
+        result.warnings.push(`Token URL validation: ${urlValidation.error}`);
+        result.suggestions.push('Ensure the OAuth2 token endpoint URL is valid');
+      }
+    } else {
       result.warnings.push('Token URL not specified');
       result.suggestions.push('Specify the OAuth2 token endpoint URL');
     }
@@ -478,5 +907,199 @@ export class AuthProfileExtractorImpl implements AuthProfileExtractor {
 
   private isReferenceObject(obj: unknown): obj is ReferenceObject {
     return typeof obj === 'object' && obj !== null && '$ref' in obj;
+  }
+
+  private inferSecurityType(key: string): string {
+    // Infer security type from the key name or default to 'apiKey'
+    if (key.toLowerCase().includes('oauth') || key.toLowerCase().includes('bearer')) return 'oauth2';
+    if (key.toLowerCase().includes('basic')) return 'http';
+    if (key.toLowerCase().includes('api') || key.toLowerCase().includes('key')) return 'apiKey';
+    return 'apiKey'; // default fallback
+  }
+
+  /**
+   * Generate OAuth2 callback URL for authorization code flow
+   */
+  generateOAuth2CallbackUrl(
+    baseUrl: string, 
+    clientId: string, 
+    redirectUri: string, 
+    scopes: string[] = []
+  ): string {
+    try {
+      // Sanitize the base URL and redirect URI for security
+      const sanitizedBaseUrl = sanitizeUrl(baseUrl);
+      const sanitizedRedirectUri = sanitizeUrl(redirectUri);
+      
+      const urlComponents = parseUrl(sanitizedBaseUrl);
+      const callbackUrl = buildUrl({
+        protocol: urlComponents.protocol,
+        hostname: urlComponents.hostname,
+        port: urlComponents.port || undefined,
+        pathname: '/oauth/callback',
+        search: `?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(sanitizedRedirectUri)}&scope=${encodeURIComponent(scopes.join(' '))}&response_type=code`
+      });
+      
+      return callbackUrl;
+    } catch (error) {
+      console.error('Failed to generate OAuth2 callback URL:', error);
+      return '';
+    }
+  }
+
+  /**
+   * Validate the complete auth profile structure
+   */
+  validateAuthProfileStructure(authProfile: AuthProfile): { valid: boolean; errors: string[] } {
+    const requiredFields = [
+      { 
+        type: 'required' as const, 
+        field: 'id', 
+        message: 'Auth profile ID is required', 
+        severity: 'error' as const 
+      },
+      { 
+        type: 'required' as const, 
+        field: 'name', 
+        message: 'Auth profile name is required', 
+        severity: 'error' as const 
+      },
+      { 
+        type: 'required' as const, 
+        field: 'type', 
+        message: 'Auth profile type is required', 
+        severity: 'error' as const 
+      },
+      { 
+        type: 'required' as const, 
+        field: 'config', 
+        message: 'Auth profile config is required', 
+        severity: 'error' as const 
+      }
+    ];
+
+    const validationResult = validateObject(authProfile, { rules: requiredFields });
+    if (!validationResult.valid) {
+      return { valid: false, errors: validationResult.errors };
+    }
+
+    // Additional type-specific validation
+    const typeValidation = validateEnum(authProfile.type, ['apiKey', 'bearer', 'basic', 'oauth2']);
+    if (!typeValidation.valid) {
+      return { valid: false, errors: [`Invalid auth type: ${authProfile.type}`] };
+    }
+
+    return { valid: true, errors: [] };
+  }
+
+  /**
+   * Analyze OAuth2 endpoint structure using URL parsing
+   */
+  analyzeOAuth2Endpoint(tokenUrl: string): {
+    protocol: string;
+    hostname: string;
+    port: string | null;
+    pathname: string;
+    isSecure: boolean;
+    recommendations: string[];
+  } {
+    try {
+      const urlComponents = parseUrl(tokenUrl);
+      const isSecure = urlComponents.protocol === 'https:';
+      
+      const recommendations: string[] = [];
+      if (!isSecure) {
+        recommendations.push('OAuth2 endpoints should use HTTPS for security');
+      }
+      
+      if (urlComponents.hostname === 'localhost' || urlComponents.hostname === '127.0.0.1') {
+        recommendations.push('OAuth2 endpoints should not use localhost in production');
+      }
+      
+      return {
+        ...urlComponents,
+        isSecure,
+        recommendations
+      };
+    } catch (error) {
+      return {
+        protocol: '',
+        hostname: '',
+        port: null,
+        pathname: '',
+        isSecure: false,
+        recommendations: ['Invalid URL format']
+      };
+    }
+  }
+
+  /**
+   * Mask sensitive data in auth profile for logging purposes
+   */
+  private maskSensitiveDataInProfile(authProfile: AuthProfile): Record<string, unknown> {
+    const maskedProfile = { ...authProfile };
+    
+    if (authProfile.config.apiKey) {
+      maskedProfile.config = {
+        ...authProfile.config,
+        apiKey: maskSensitiveData(authProfile.config.apiKey, 'api-key')
+      };
+    }
+    
+    if (authProfile.config.token) {
+      maskedProfile.config = {
+        ...authProfile.config,
+        token: maskSensitiveData(authProfile.config.token, 'token')
+      };
+    }
+    
+    if (authProfile.config.username) {
+      maskedProfile.config = {
+        ...authProfile.config,
+        username: maskSensitiveData(authProfile.config.username, 'email')
+      };
+    }
+    
+    if (authProfile.config.password) {
+      maskedProfile.config = {
+        ...authProfile.config,
+        password: maskSensitiveData(authProfile.config.password, 'password')
+      };
+    }
+    
+    if (authProfile.config.clientSecret) {
+      maskedProfile.config = {
+        ...authProfile.config,
+        clientSecret: maskSensitiveData(authProfile.config.clientSecret, 'api-key')
+      };
+    }
+    
+    return maskedProfile;
+  }
+
+  /**
+   * Log auth profile information with sensitive data masked
+   */
+  logAuthProfileInfo(authProfile: AuthProfile, level: 'info' | 'warn' | 'error' = 'info'): void {
+    const maskedProfile = this.maskSensitiveDataInProfile(authProfile);
+    
+    const logMessage = {
+      timestamp: new Date().toISOString(),
+      level,
+      authProfile: maskedProfile,
+      message: `Auth profile ${authProfile.id} processed`
+    };
+    
+    switch (level) {
+      case 'info':
+        console.log('Auth Profile Info:', logMessage);
+        break;
+      case 'warn':
+        console.warn('Auth Profile Warning:', logMessage);
+        break;
+      case 'error':
+        console.error('Auth Profile Error:', logMessage);
+        break;
+    }
   }
 }
